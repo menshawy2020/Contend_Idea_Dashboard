@@ -12,3 +12,5 @@
 .auth-bar button{background:none;border:1px solid var(--line);border-radius:14px;color:var(--mut);padding:3px 10px;cursor:pointer;font-size:12.5px}
 .auth-bar button:hover{color:var(--ink)}
 @media (max-width:860px){.auth-bar{bottom:auto;top:12px;right:12px}}
+.auth-bar form{display:flex;gap:6px}.auth-bar form[hidden]{display:none}.auth-bar input{min-height:28px;padding:3px 8px;font-size:12.5px;width:160px}
+.auth-card .btn.ghost{width:100%;white-space:normal}

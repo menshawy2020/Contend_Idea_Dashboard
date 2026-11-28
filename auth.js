@@ -20,29 +20,50 @@
     authEl.innerHTML =
       '<div class="auth-wrap"><div class="auth-card">' +
       '<div class="kicker">Creative Content Studio</div><h1>Sign in</h1>' +
-      '<p>Enter your email. We\'ll email you a sign-in link. Only approved emails can open the studio.</p>' +
-      '<form id="f-email"><input id="email" type="email" required autocomplete="email" placeholder="you@example.com" aria-label="Email">' +
-      '<button class="btn primary" type="submit">Send sign-in link</button></form>' +
+      '<p>Sign in with your email and password. You stay signed in on this device.</p>' +
+      '<form id="f-pass"><input id="email" type="email" required autocomplete="email" placeholder="you@example.com" aria-label="Email">' +
+      '<input id="pass" type="password" required autocomplete="current-password" placeholder="Password" aria-label="Password">' +
+      '<button class="btn primary" type="submit">Sign in</button></form>' +
+      '<div class="sep"></div>' +
+      '<button class="btn ghost" type="button" id="b-link">No password yet / forgot it? Email me a sign-in link</button>' +
       '<p class="err" id="msg" role="status">' + (msg ? esc(msg) : "") + '</p></div></div>';
     var msgEl = document.getElementById("msg");
     var emailIn = document.getElementById("email");
     try { emailIn.value = localStorage.getItem("ccs-email") || ""; } catch (e) {}
-    document.getElementById("f-email").onsubmit = async function (ev) {
+    document.getElementById("f-pass").onsubmit = async function (ev) {
       ev.preventDefault();
       var email = emailIn.value.trim();
       try { localStorage.setItem("ccs-email", email); } catch (e) {}
+      msgEl.className = "err"; msgEl.textContent = "Signing in…";
+      var r = await sb.auth.signInWithPassword({ email: email, password: document.getElementById("pass").value });
+      if (r.error) msgEl.textContent = r.error.message === "Invalid login credentials" ? "Wrong email or password. No password yet? Use the email link below once, then set one." : r.error.message;
+    };
+    document.getElementById("b-link").onclick = async function () {
+      var email = emailIn.value.trim();
+      if (!email) { msgEl.textContent = "Type your email first."; return; }
       msgEl.className = "err"; msgEl.textContent = "Sending…";
-      var r = await sb.auth.signInWithOtp({ email: email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
+      var r = await sb.auth.signInWithOtp({ email: email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false } });
       if (r.error) { msgEl.textContent = r.error.message; return; }
-      msgEl.className = "err ok"; msgEl.textContent = "Check your inbox and click the link (also check Spam). You'll land back here signed in.";
+      msgEl.className = "err ok"; msgEl.textContent = "Check your inbox and click the link, then set a password (button at the bottom of the page).";
     };
   }
 
   function showBar(email) {
     var bar = document.createElement("div");
     bar.className = "auth-bar";
-    bar.innerHTML = "<span>" + esc(email) + "</span><button type=\"button\">Sign out</button>";
-    bar.querySelector("button").onclick = async function () { await sb.auth.signOut(); location.reload(); };
+    bar.innerHTML = "<span>" + esc(email) + "</span>" +
+      "<form class=\"pw\" hidden><input type=\"password\" autocomplete=\"new-password\" minlength=\"8\" placeholder=\"New password (8+)\" aria-label=\"New password\"><button type=\"submit\">Save</button></form>" +
+      "<button type=\"button\" class=\"b-pw\">Set password</button><button type=\"button\" class=\"b-out\">Sign out</button>";
+    var form = bar.querySelector(".pw"), input = form.querySelector("input"), bpw = bar.querySelector(".b-pw");
+    bpw.onclick = function () { form.hidden = !form.hidden; if (!form.hidden) input.focus(); };
+    form.onsubmit = async function (ev) {
+      ev.preventDefault();
+      if (input.value.length < 8) { bpw.textContent = "8+ characters"; return; }
+      var r = await sb.auth.updateUser({ password: input.value });
+      input.value = ""; form.hidden = true;
+      bpw.textContent = r.error ? "Failed: " + r.error.message : "Password saved ✓";
+    };
+    bar.querySelector(".b-out").onclick = async function () { await sb.auth.signOut(); location.reload(); };
     document.body.appendChild(bar);
   }
 
