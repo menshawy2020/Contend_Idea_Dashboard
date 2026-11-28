@@ -9,7 +9,7 @@
     return;
   }
   var sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "pkce" }
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit" }
   });
   window.__ccsSupabase = sb;
   var started = false;
@@ -20,12 +20,9 @@
     authEl.innerHTML =
       '<div class="auth-wrap"><div class="auth-card">' +
       '<div class="kicker">Creative Content Studio</div><h1>Sign in</h1>' +
-      '<p>Enter your email. We\'ll send you a sign-in link (and a 6-digit code). Only approved emails can open the studio.</p>' +
+      '<p>Enter your email. We\'ll email you a sign-in link. Only approved emails can open the studio.</p>' +
       '<form id="f-email"><input id="email" type="email" required autocomplete="email" placeholder="you@example.com" aria-label="Email">' +
       '<button class="btn primary" type="submit">Send sign-in link</button></form>' +
-      '<div class="sep"></div>' +
-      '<form id="f-code"><input id="code" inputmode="numeric" autocomplete="one-time-code" placeholder="6-digit code from the email" aria-label="Code">' +
-      '<button class="btn" type="submit">Sign in with code</button></form>' +
       '<p class="err" id="msg" role="status">' + (msg ? esc(msg) : "") + '</p></div></div>';
     var msgEl = document.getElementById("msg");
     var emailIn = document.getElementById("email");
@@ -37,16 +34,7 @@
       msgEl.className = "err"; msgEl.textContent = "Sending…";
       var r = await sb.auth.signInWithOtp({ email: email, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
       if (r.error) { msgEl.textContent = r.error.message; return; }
-      msgEl.className = "err ok"; msgEl.textContent = "Check your inbox — open the link on this device, or type the code below.";
-    };
-    document.getElementById("f-code").onsubmit = async function (ev) {
-      ev.preventDefault();
-      var email = emailIn.value.trim();
-      var token = document.getElementById("code").value.trim();
-      if (!email || !token) { msgEl.textContent = "Enter your email and the code."; return; }
-      msgEl.className = "err"; msgEl.textContent = "Checking…";
-      var r = await sb.auth.verifyOtp({ email: email, token: token, type: "email" });
-      if (r.error) msgEl.textContent = r.error.message;
+      msgEl.className = "err ok"; msgEl.textContent = "Check your inbox and click the link (also check Spam). You'll land back here signed in.";
     };
   }
 
