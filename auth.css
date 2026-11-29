@@ -15,3 +15,4 @@
 @media (display-mode:standalone){.top{padding-top:calc(14px + env(safe-area-inset-top))}.side{padding-top:calc(18px + env(safe-area-inset-top))}}
 .auth-bar form{display:flex;gap:6px}.auth-bar form[hidden]{display:none}.auth-bar input{min-height:28px;padding:3px 8px;font-size:12.5px;width:160px}
 .auth-card .btn.ghost{width:100%;white-space:normal}
+.st-scheduled{color:#b79cff}.pill.st-scheduled,.st-sel.st-scheduled{background:#241d3a}

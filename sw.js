@@ -1,7 +1,7 @@
 /* Service worker: makes the studio installable and opens fast.
    App files: network first, cached copy if offline. Supabase data is never cached. */
-const CACHE = "ccs-shell-v4";
-const SHELL = ["./", "index.html", "app.js?v=1", "auth.js?v=4", "auth.css?v=4", "config.js?v=4",
+const CACHE = "ccs-shell-v5";
+const SHELL = ["./", "index.html", "app.js?v=2", "auth.js?v=5", "auth.css?v=5", "config.js?v=5",
   "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {

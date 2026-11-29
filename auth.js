@@ -147,7 +147,7 @@
     showBar(session.user.email || "");
     window.__ccsStore = makeStore;
     var s = document.createElement("script");
-    s.src = "app.js?v=1";
+    s.src = "app.js?v=2";
     document.body.appendChild(s);
   }
 
