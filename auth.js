@@ -76,8 +76,70 @@
       if (notMember) s = { mode: "cloud", persistent: false, error: true, msg: "This email isn't on the allowlist — nothing can be read or saved" };
       cb.onStatus(Object.assign(s, extra || {}));
     }
-    function emitIdeas() { cb.onIdeas(Object.keys(ideas).map(function (k) { return ideas[k]; })); }
+    var listeners = [];
+    function emitIdeas() { cb.onIdeas(Object.keys(ideas).map(function (k) { return ideas[k]; })); listeners.forEach(function (f) { f(); }); }
     function emitReports() { cb.onReports(Object.keys(reports).map(function (k) { return reports[k]; })); }
+
+    // ---- field-level saving: send only what changed since the version this screen started from ----
+    // Every idea handed to the UI carries a `_v` tag. It is never written to the database.
+    var vseq = 0, snaps = {}, queue = {}, sent = {};
+    var DEF = { title: "", category: "Photography", priority: "Medium", viral: 0, client: 0, duration: "", platform: "Instagram", difficulty: "Medium", trendSource: "", trendLinks: [], hook: "", concept: "", script: "", status: "Pending", filmed: false, edited: false, ig: false, fb: false, yt: false, favorite: false, archived: false, plannedDate: "", publishDate: "", links: "", metrics: "", notes: "" };
+    var STATUSES = ["Pending", "Planned", "Filmed", "Editing", "Ready to Publish", "Scheduled", "Published", "On Hold", "Skipped"];
+    var same = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
+    function bare(d) { d = clone(d); delete d._v; return d; }
+    function put(id, data) {
+      var d = Object.assign(bare(data), { id: id }), s = snaps[id] || (snaps[id] = { all: {}, cur: null, last: null });
+      if (!s.cur || !same(s.last, d)) { s.cur = "v" + (++vseq); s.last = d; s.all[s.cur] = clone(d); }
+      ideas[id] = Object.assign({}, d, { _v: s.cur });
+    }
+    function diff(id, next) {
+      var base = (snaps[id].all[next._v]) || snaps[id].last, out = {};
+      Object.keys(next).forEach(function (k) {
+        if (k === "_v" || k === "id" || same(next[k], base[k])) return;
+        if (!(k in base) && (k === "dateAdded" || same(next[k], DEF[k]))) return; // default the app filled in, not a user edit
+        if (k === "viral" || k === "client") { if ((Number(base[k]) || 0) === next[k]) return; }
+        if (k === "status" && STATUSES.indexOf(base[k]) < 0 && next[k] === "Pending") return;
+        if (typeof next[k] === "boolean" && typeof base[k] === "string" && (base[k] === "true") === next[k]) return;
+        out[k] = clone(next[k]);
+      });
+      return out;
+    }
+    function queued(id, fn) { var p = (queue[id] || Promise.resolve()).catch(function () {}).then(fn); queue[id] = p; return p; }
+    // sent[v][k]: last value a screen at version v has saved (done) or is saving (busy)
+    function save(id, v, patch) {
+      var t = v && (sent[v] || (sent[v] = { done: {}, busy: {} }));
+      if (t) Object.keys(patch).forEach(function (k) { t.busy[k] = (t.busy[k] || 0) + 1; });
+      return queued(id, function () {
+        return run(function () {
+          return sb.rpc("ccs_patch_idea", { p_id: id, p_patch: patch }).then(function (r) {
+            return !r.error && !r.data ? { error: { message: "this idea was deleted on another device" } } : r;
+          });
+        }).then(function (r) { if (t) Object.assign(t.done, clone(patch)); put(id, r.data); emitIdeas(); });
+      }).then(function () { release(t, patch); }, function (e) { release(t, patch); return loadAll().then(function () { throw e; }); });
+    }
+    async function snapshot() {
+      var q = await Promise.all([sb.from("ideas").select("id,data"), sb.from("reports").select("date,data"), sb.from("app_settings").select("id,data").eq("id", cfg.settingsId).maybeSingle()]);
+      var err = q[0].error || q[1].error || q[2].error;
+      if (err) throw err;
+      localStorage.setItem("ccs-before-restore", JSON.stringify({ app: "creative-content-studio", version: 1, exportedAt: new Date().toISOString(),
+        ideas: q[0].data.map(function (r) { return Object.assign({}, r.data, { id: r.id }); }), reports: q[1].data.map(function (r) { return Object.assign({}, r.data, { date: r.date }); }), settings: q[2].data ? q[2].data.data : {} }));
+    }
+    function release(t, patch) { if (t) Object.keys(patch).forEach(function (k) { t.busy[k]--; }); }
+    function saveOne(i) {
+      var next = clone(i), id = next.id, v = next._v, t = sent[v], patch;
+      if (!snaps[id]) { // new idea: insert, so an ID taken by another device fails instead of overwriting it
+        return queued(id, function () {
+          return run(function () { return sb.from("ideas").insert({ id: id, data: bare(next) }); }).then(function () { put(id, next); emitIdeas(); });
+        }).catch(function (e) { return loadAll().then(function () { throw e; }); });
+      }
+      patch = diff(id, next); // computed now, before anything else lands
+      if (t) Object.keys(next).forEach(function (k) {
+        if (k in patch) { if (!t.busy[k] && k in t.done && same(t.done[k], next[k])) delete patch[k]; } // this screen already saved it
+        else if (t.busy[k] && k !== "_v") patch[k] = clone(next[k]); // toggled back while the first save is still on its way
+      });
+      if (!Object.keys(patch).some(function (k) { return k !== "updatedAt"; })) return Promise.resolve();
+      return save(id, v, patch);
+    }
 
     async function loadAll() {
       var q = await Promise.all([
@@ -87,7 +149,8 @@
       ]);
       var err = q[0].error || q[1].error || q[2].error;
       if (err) { status({ msg: "Cloud error: " + err.message, error: true }); return; }
-      ideas = {}; q[0].data.forEach(function (r) { ideas[r.id] = Object.assign({}, r.data, { id: r.id }); });
+      ideas = {}; q[0].data.forEach(function (r) { put(r.id, r.data); });
+      Object.keys(snaps).forEach(function (k) { if (!ideas[k]) delete snaps[k].cur; });
       reports = {}; q[1].data.forEach(function (r) { reports[r.date] = Object.assign({}, r.data, { date: r.date }); });
       notMember = !q[2].data && !q[0].data.length && !q[1].data.length;
       emitIdeas(); emitReports();
@@ -106,25 +169,36 @@
 
     var store = {
       mode: "cloud",
-      saveIdea: function (i) { var d = clone(i); ideas[d.id] = d; return run(function () { return sb.from("ideas").upsert({ id: d.id, data: d }); }); },
+      saveIdea: saveOne,
+      createIdea: saveOne,
+      patchIdea: function (id, patch) { return ideas[id] ? save(id, null, Object.assign({}, patch, { updatedAt: new Date().toISOString() })) : Promise.reject(new Error("idea not found")); },
+      list: function () { return Object.keys(ideas).map(function (k) { return ideas[k]; }); },
+      onChange: function (f) { listeners.push(f); },
       deleteIdea: function (id) { delete ideas[id]; return run(function () { return sb.from("ideas").delete().eq("id", id); }); },
       saveReport: function (r) { var d = clone(r); reports[d.date] = d; return run(function () { return sb.from("reports").upsert({ date: d.date, data: d }); }); },
       deleteReport: function (date) { delete reports[date]; return run(function () { return sb.from("reports").delete().eq("date", date); }); },
       saveSettings: function (s) { return run(function () { return sb.from("app_settings").upsert({ id: cfg.settingsId, data: clone(s) }); }); },
+      // Restore = ideas AND deleteIdeas given. Merge = ideas only. "Delete archived" = deleteIdeas only (unchanged).
       bulk: async function (o) {
         o = o || {};
-        if ((o.deleteIdeas || []).length) await run(function () { return sb.from("ideas").delete().in("id", o.deleteIdeas); });
-        if ((o.deleteReports || []).length) await run(function () { return sb.from("reports").delete().in("date", o.deleteReports); });
-        if ((o.ideas || []).length) await run(function () { return sb.from("ideas").upsert(o.ideas.map(function (i) { return { id: i.id, data: clone(i) }; })); });
-        if ((o.reports || []).length) await run(function () { return sb.from("reports").upsert(o.reports.map(function (r) { return { date: r.date, data: clone(r) }; })); });
-        await loadAll();
-      }
+        var restore = !!(o.ideas && o.deleteIdeas), rowsI = (o.ideas || []).map(function (i) { return { id: i.id, data: bare(i) }; });
+        var rowsR = (o.reports || []).map(function (r) { return { date: r.date, data: clone(r) }; });
+        try {
+          if (restore) await snapshot(); // no safety copy -> no restore
+          if (!restore && (o.deleteIdeas || []).length) await run(function () { return sb.from("ideas").delete().in("id", o.deleteIdeas); });
+          if (!restore && (o.deleteReports || []).length) await run(function () { return sb.from("reports").delete().in("date", o.deleteReports); });
+          // Restore never deletes: ideas and reports missing from the file stay. Merge never overwrites, even from a stale tab.
+          if (rowsI.length) await run(function () { return sb.from("ideas").upsert(rowsI, { onConflict: "id", ignoreDuplicates: !restore }); });
+          if (rowsR.length) await run(function () { return sb.from("reports").upsert(rowsR, { onConflict: "date", ignoreDuplicates: !restore }); });
+        } finally { await loadAll(); }
+      },
+      lastSnapshot: function () { try { return localStorage.getItem("ccs-before-restore"); } catch (e) { return null; } }
     };
 
     // Live sync across devices + refresh when the tab comes back
     sb.channel("ccs-sync")
       .on("postgres_changes", { event: "*", schema: "public", table: "ideas" }, function (p) {
-        if (p.eventType === "DELETE") delete ideas[p.old.id]; else ideas[p.new.id] = Object.assign({}, p.new.data, { id: p.new.id });
+        if (p.eventType === "DELETE") delete ideas[p.old.id]; else put(p.new.id, p.new.data);
         emitIdeas();
       })
       .on("postgres_changes", { event: "*", schema: "public", table: "reports" }, function (p) {
@@ -137,7 +211,7 @@
       .subscribe();
     document.addEventListener("visibilitychange", function () { if (!document.hidden && !pending) loadAll(); });
 
-    return loadAll().then(function () { return store; });
+    return loadAll().then(function () { if (window.__ccsPlanner) window.__ccsPlanner(store); return store; });
   }
 
   function startApp(session) {
@@ -147,7 +221,7 @@
     showBar(session.user.email || "");
     window.__ccsStore = makeStore;
     var s = document.createElement("script");
-    s.src = "app.js?v=2";
+    s.src = "app.js?v=3";
     document.body.appendChild(s);
   }
 
