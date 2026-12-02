@@ -11,4 +11,6 @@ Saving: the dashboard sends only the fields that changed (`ccs_patch_idea`), com
 
 Planner (`planner.js`, `planner.css`): shoot/publish calendar, coming up, status counts, script editor and hook library.
 
+Publishing (`publish.js`, `publish.css`, database `db/20261202_publish_items.sql`): finished videos dropped in `G:\Photography\Content-Studio\Ready to Publish` are picked up by the laptop helper, uploaded to the public `reels` bucket and listed on the Daily report page as "ready for review", with an editable Instagram and TikTok caption. Approve + time -> the helper schedules each platform through Buffer and follows it (scheduled / waiting for you to finish on the phone / published with link / failed). A video is identified by its content hash, platform states change only through `ccs_publish_platform` (compare-and-set), and the helper checks Buffer before any retry, so the same video is never scheduled twice on the same platform.
+
 Files: `index.html` (layout + styles), `app.js` (dashboard), `auth.js` (sign-in + Supabase storage), `config.js` (public project URL and publishable key).
